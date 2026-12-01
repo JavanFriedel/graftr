@@ -114,7 +114,7 @@ pub fn confirm(target: &Value, kind: &str) -> Result<bool> {
         Error {
             code: "CONFIRMATION_REQUIRED",
             message: if nuke {
-                "Nuke requires interactive terminal confirmation; there is no --yes or --force bypass".into()
+                "Nuke requires terminal confirmation; use --yes only after reviewing the target and saving any ignored files. --yes never bypasses the merge, clean-checkout or protection checks, and there is no --force".into()
             } else {
                 format!(
                     "{} requires terminal confirmation; use --yes only after reviewing the target and saving any ignored files",
@@ -127,7 +127,7 @@ pub fn confirm(target: &Value, kind: &str) -> Result<bool> {
     if nuke {
         let branch = target["branch"].as_str().unwrap();
         let prompt = format!(
-            "Permanently remove worktree {} AND its local branch?\n  Folder: {}\n  Delete branch: {}\n  Branch commit: {}\n  Merged into: {} ({}){}\nDeletes ignored .env, node_modules and caches. Remote branches are untouched.\nType the exact branch name to continue: ",
+            "Permanently remove worktree {} AND its local branch?\n  Folder: {}\n  Delete branch: {}\n  Branch commit: {}\n  Merged into: {} ({}){}{}\nDeletes ignored .env, node_modules and caches. Remote branches are untouched.\nType the exact branch name to continue: ",
             target["id"],
             target["path"],
             target["branch"],
@@ -146,7 +146,8 @@ pub fn confirm(target: &Value, kind: &str) -> Result<bool> {
                 "\n  Merged by content: its commits are not in that history (e.g. a squash merge), but merging it would change no files"
             } else {
                 ""
-            }
+            },
+            env_edits(target, "  ")
         );
         if ask(&prompt)?.as_deref() != Some(branch) {
             return Ok(false);
@@ -177,4 +178,84 @@ pub fn confirm(target: &Value, kind: &str) -> Result<bool> {
     );
     Ok(ask(&prompt)?
         .is_some_and(|s| ["y", "yes"].contains(&s.trim_matches(js_space).to_lowercase().as_str())))
+}
+
+/// A prompt line naming `.env` keys (never values) that differ from the
+/// project's baseline, or nothing when there are none or no comparison ran.
+fn env_edits(target: &Value, indent: &str) -> String {
+    let keys: Vec<&str> = target["envEdits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if keys.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n{indent}.env differs from the project baseline (will be lost): {}",
+        keys.join(", ")
+    )
+}
+
+fn branch_name(target: &Value) -> &str {
+    let reference = target["mergeRef"].as_str().unwrap_or("");
+    reference.strip_prefix("refs/heads/").unwrap_or(reference)
+}
+
+/// One confirmation for `nuke --merged`: lists every worktree that will be
+/// deleted and every one that is kept, then requires typing the count.
+pub fn confirm_merged(candidates: &[Value], skipped: &[Value]) -> Result<bool> {
+    ensure(
+        std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+        Error {
+            code: "CONFIRMATION_REQUIRED",
+            message: "nuke --merged requires terminal confirmation; use --yes only after reviewing the list (run it interactively or with --json to see it) and saving any ignored files. --yes never bypasses the merge, clean-checkout or protection checks".into(),
+        },
+    )?;
+    let _interrupt = Interrupt::install()?;
+    let mut prompt = format!(
+        "Permanently remove {} merged worktree{} AND {} local branch{}?\n",
+        candidates.len(),
+        if candidates.len() == 1 { "" } else { "s" },
+        if candidates.len() == 1 {
+            "its"
+        } else {
+            "their"
+        },
+        if candidates.len() == 1 { "" } else { "es" },
+    );
+    for target in candidates {
+        prompt += &format!(
+            "  {}\n    Folder: {}\n    Delete branch: {} ({})\n    Merged into: {}{}{}\n",
+            target["id"].as_str().unwrap_or(""),
+            target["path"].as_str().unwrap_or(""),
+            target["branch"].as_str().unwrap_or(""),
+            target["branchCommit"]
+                .as_str()
+                .unwrap_or("already absent; finish cleanup only"),
+            branch_name(target),
+            if target["mergedBy"] == "content" {
+                " (by content, e.g. a squash merge)"
+            } else {
+                ""
+            },
+            env_edits(target, "    "),
+        );
+    }
+    if !skipped.is_empty() {
+        prompt += "Kept (a check failed; nothing is forced):\n";
+        for item in skipped {
+            prompt += &format!(
+                "  {}: {}\n",
+                item["id"].as_str().unwrap_or(""),
+                item["reason"].as_str().unwrap_or("")
+            );
+        }
+    }
+    prompt += &format!(
+        "Deletes each checkout's ignored .env, node_modules and caches. Remote branches are untouched.\nType {} to delete these worktrees and branches: ",
+        candidates.len()
+    );
+    Ok(ask(&prompt)?.is_some_and(|s| s.trim_matches(js_space) == candidates.len().to_string()))
 }

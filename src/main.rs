@@ -220,9 +220,10 @@ fn validate_flags(command: &str, flags: &BTreeMap<String, String>) -> Result<(),
     for (key, commands, message) in [
         (
             "yes",
-            &["remove", "freeze"][..],
-            "--yes is only valid for remove/freeze",
+            &["remove", "freeze", "nuke"][..],
+            "--yes is only valid for remove/freeze/nuke",
         ),
+        ("merged", &["nuke"][..], "--merged is only valid for nuke"),
         ("live", &["doctor"][..], "--live is only valid for doctor"),
         ("all", &["status"][..], "--all is only valid for status"),
         (
@@ -566,6 +567,129 @@ fn frozen_reply(
         storage::format_record(&record, terminal::columns())
     };
     Ok(Reply::Line(output))
+}
+/// `nuke --merged`: preview every managed task, confirm once, then nuke each
+/// candidate with its own full revalidation. Failing checks are listed and kept.
+fn nuke_merged(
+    paths: &paths::Paths,
+    flags: &BTreeMap<String, String>,
+    json: bool,
+    progress: &progress::Progress,
+) -> Result<Reply, Failure> {
+    let command = "nuke";
+    let project = flags.get("project").map(String::as_str);
+    if let Some(project) = project {
+        validation::name(project).map_err(|e| Failure::at(e, "arguments"))?;
+    }
+    prune::automatic(paths);
+    let engine = setup::Engine { paths, progress };
+    let lifecycle = lifecycle::Lifecycle { engine: &engine };
+    let (candidates, skipped) = lifecycle
+        .merged_candidates(project)
+        .map_err(|e| Failure::at(e, "preflight"))?;
+    let summary = |c: &Value| {
+        json!({"id": c["id"], "project": c["project"], "path": c["path"], "branch": c["branch"],
+        "branchCommit": c["branchCommit"], "mergeRef": c["mergeRef"], "mergedBy": c["mergedBy"], "envEdits": c["envEdits"]})
+    };
+    let mut data = json!({"merged": true, "candidates": candidates.iter().map(summary).collect::<Vec<_>>(),
+        "skipped": skipped, "results": [], "failed": []});
+    if !candidates.is_empty()
+        && !flags.contains_key("yes")
+        && !confirmation::confirm_merged(&candidates, &skipped)
+            .map_err(|e| Failure::at(e, "confirmation"))?
+    {
+        return Ok(if json {
+            Reply::Line(
+                serde_json::to_string_pretty(&envelope(
+                    Some(command),
+                    "cancelled",
+                    data,
+                    Value::Null,
+                    progress,
+                ))
+                .unwrap(),
+            )
+        } else {
+            eprintln!("Nuke cancelled; no resources changed.");
+            Reply::Raw(String::new())
+        });
+    }
+    let (mut results, mut failed) = (Vec::new(), Vec::new());
+    for target in &candidates {
+        let id = target["id"].as_str().unwrap();
+        match lifecycle.nuke(id, target) {
+            Ok(mut result) => {
+                result["envEdits"] = target["envEdits"].clone();
+                results.push(result)
+            }
+            Err(error) => failed.push(
+                json!({"id": id, "branch": target["branch"], "path": target["path"],
+                "code": error.code, "message": error.message}),
+            ),
+        }
+    }
+    let incomplete = !failed.is_empty();
+    data["results"] = json!(results);
+    data["failed"] = json!(failed);
+    let output = if json {
+        serde_json::to_string_pretty(&envelope(
+            Some(command),
+            if incomplete { "partial" } else { "completed" },
+            data,
+            if incomplete {
+                json!({"code": "NUKE_INCOMPLETE", "message": "One or more merged worktrees could not be nuked; see data.failed. Their records and leases were retained.", "phase": "operation", "details": null,
+                    "recovery": ["Inspect graftr status and the recorded progress for each failed worktree; verify Git, Herdr, and any hook-managed external state before retrying.", "Fix the reported issue and rerun nuke to review it again (terminal confirmation, or --yes after review); never force deletion."]})
+            } else {
+                Value::Null
+            },
+            progress,
+        ))
+        .unwrap()
+    } else {
+        let columns = terminal::columns();
+        let mut sections: Vec<String> = results
+            .iter()
+            .map(|r| lifecycle::format_action(r, columns))
+            .collect();
+        if candidates.is_empty() {
+            sections.push("No merged, clean managed worktrees to nuke.".into());
+        }
+        if !skipped.is_empty() {
+            sections.push(terminal::wrap(
+                &format!(
+                    "Kept (a check failed; nothing is forced):\n{}",
+                    skipped
+                        .iter()
+                        .map(|s| format!("  {}: {}", string_of(&s["id"]), string_of(&s["reason"])))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ),
+                columns,
+            ));
+        }
+        if incomplete {
+            sections.push(terminal::wrap(
+                &format!(
+                    "Failed (records and leases retained for review):\n{}",
+                    failed
+                        .iter()
+                        .map(|f| format!("  {}: {}", string_of(&f["id"]), string_of(&f["message"])))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ),
+                columns,
+            ));
+        }
+        sections.join("\n\n")
+    };
+    Ok(if incomplete {
+        Reply::Unsuccessful(output)
+    } else {
+        Reply::Line(output)
+    })
+}
+fn string_of(value: &Value) -> &str {
+    value.as_str().unwrap_or("")
 }
 fn thaw_reply(
     command: &str,
@@ -1111,6 +1235,16 @@ fn execute(
         )?;
         return thaw_reply(command, result, false, json, progress);
     }
+    if command == "nuke" && flags.contains_key("merged") {
+        if positionals.len() != 1 {
+            return Err(
+                "nuke --merged selects worktrees itself; omit TARGET (use --project to limit it)"
+                    .to_owned()
+                    .into(),
+            );
+        }
+        return nuke_merged(&paths, &flags, json, progress);
+    }
     if ["cleanup", "close", "remove", "nuke"].contains(&command) {
         if command == "nuke" && (positionals.len() != 2 || positionals[1] == "@") {
             return Err("nuke requires an explicit worktree target (not @)"
@@ -1181,8 +1315,9 @@ fn execute(
             let target = lifecycle
                 .preview_nuke(&id)
                 .map_err(|e| Failure::at(e, "preflight"))?;
-            if !confirmation::confirm(&target, "nuke")
-                .map_err(|e| Failure::at(e, "confirmation"))?
+            if !flags.contains_key("yes")
+                && !confirmation::confirm(&target, "nuke")
+                    .map_err(|e| Failure::at(e, "confirmation"))?
             {
                 return Ok(if json {
                     Reply::Line(
@@ -1200,7 +1335,8 @@ fn execute(
                     Reply::Raw(String::new())
                 });
             }
-            let result = lifecycle.nuke(&id, &target)?;
+            let mut result = lifecycle.nuke(&id, &target)?;
+            result["envEdits"] = target["envEdits"].clone();
             return Ok(Reply::Line(if json {
                 serde_json::to_string_pretty(&envelope(
                     Some(command),
@@ -1868,7 +2004,7 @@ fn main() -> ExitCode {
             ]
             .contains(&command.as_deref())
             {
-                vec!["Inspect graftr status and the recorded progress; verify Git, Herdr, and any hook-managed external state before retrying.".into(), if command.as_deref() == Some("nuke") {"Fix the reported issue and rerun nuke with terminal confirmation; never force deletion."} else {"Do not assume rollback or blindly retry after an uncertain external request. Preserve records and leases for review."}.into()]
+                vec!["Inspect graftr status and the recorded progress; verify Git, Herdr, and any hook-managed external state before retrying.".into(), if command.as_deref() == Some("nuke") {"Fix the reported issue and rerun nuke to review it again (terminal confirmation, or --yes after review); never force deletion."} else {"Do not assume rollback or blindly retry after an uncertain external request. Preserve records and leases for review."}.into()]
             } else if command.as_deref() == Some("adopt")
                 && before_separator.iter().any(|arg| arg == "--provision")
             {

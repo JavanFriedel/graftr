@@ -182,6 +182,9 @@
     "yes": {
       "type": "boolean"
     },
+    "merged": {
+      "type": "boolean"
+    },
     "live": {
       "type": "boolean"
     },
@@ -918,7 +921,7 @@
     },
     "nuke": {
       "summary": "Delete a clean worktree and its fully merged local branch",
-      "usage": "TARGET [options]",
+      "usage": "TARGET [options] | --merged [options]",
       "arguments": [
         [
           "TARGET",
@@ -926,10 +929,19 @@
         ]
       ],
       "examples": [
-        "graftr nuke my-project--fix-login"
+        "graftr nuke my-project--fix-login",
+        "graftr nuke --merged --project my-project"
       ],
-      "notes": "Run from a terminal outside the target folder and Herdr workspace.\nRequires typing the exact branch name and answering a final confirmation.\nThere is no --yes or --force bypass, and plugin actions cannot skip confirmation.\n\nThe branch must be merged into the main checkout's current branch, named in\nthe confirmation: either its commits are in that history, or (after a squash\nmerge) merging it would change no files. Git's upstream merge check is also\nhonored. Protected\nmain/default branches and branches used by another worktree/task are refused.\nDirty, locked, detached, or ownership-conflicted worktrees are also refused.\n\nWARNING: Deletes the local branch and the entire checkout, including ignored\n.env, node_modules, and caches. Remote branches are untouched. There is no\nautomatic undo; prefer remove when you want to keep the branch.\n\nThis is not atomic across Git, Herdr, and disk. If a later step fails, records\nand leases remain for review and retry. After fixing the reported issue, run\nnuke again and reconfirm; it can finish cleanup after a partial deletion.",
+      "notes": "Run from outside the target folder and Herdr workspace (not a plugin action).\nAt a terminal it requires typing the exact branch name and a final confirmation.\n--yes skips only that confirmation; every check below still applies and there\nis no --force. Noninteractive nuke without --yes is refused.\n\nThe branch must be merged into the main checkout's current branch, named in\nthe confirmation: either its commits are in that history, or (after a squash\nmerge) merging it would change no files. Git's upstream merge check is also\nhonored. Protected\nmain/default branches and branches used by another worktree/task are refused.\nDirty, locked, detached, or ownership-conflicted worktrees are also refused.\n\n--merged checks every managed worktree (or those in --project) and lists the\nones passing every check, then nukes them after one confirmation (type the\ncount) or --yes. Worktrees that fail a check are listed with the reason and\nkept; nothing is forced. Each is revalidated again before deletion.\n\nWARNING: Deletes the local branch and the entire checkout, including ignored\n.env, node_modules, and caches. Remote branches are untouched. When the project\nhas a .env baseline, the confirmation and JSON (envEdits) name .env keys that\ndiffer from it or exist only locally; values are never shown. Other ignored\nfiles are not inspected. There is no automatic undo; prefer remove when you\nwant to keep the branch.\n\nThis is not atomic across Git, Herdr, and disk. If a later step fails, records\nand leases remain for review and retry. After fixing the reported issue, run\nnuke again and reconfirm; it can finish cleanup after a partial deletion.",
       "options": [
+        [
+          "--yes",
+          "Skip confirmation only; the merge, clean-checkout and protection checks remain."
+        ],
+        [
+          "--merged",
+          "Nuke every merged, clean managed worktree; list and keep the rest."
+        ],
         [
           "--project PROJECT",
           "Limit the target to this configured project."

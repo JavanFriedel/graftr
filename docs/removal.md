@@ -130,14 +130,41 @@ normal branch handling.
 
 ```bash
 graftr nuke my-project--fix-login
+graftr nuke my-project--fix-login --yes
+graftr nuke --merged --project my-project
 ```
 
 Nuke removes a managed clean worktree and its local branch, keeping remote branches
-untouched. Run it in an interactive terminal **outside both the target folder and
-its Herdr workspace**, with an explicit task ID. It displays the folder, branch tip,
-and merge target, requires the exact branch name, then asks for a final yes/no
-confirmation. Empty input, EOF, Ctrl+C, or a mismatch cancels. There is no `--yes`,
-`--force`, plugin action, or noninteractive bypass.
+untouched. Run it **outside both the target folder and its Herdr workspace**, with an
+explicit task ID; plugin actions cannot nuke. At a terminal it displays the folder,
+branch tip, and merge target, requires the exact branch name, then asks for a final
+yes/no confirmation. Empty input, EOF, Ctrl+C, or a mismatch cancels.
+
+`--yes` skips only that confirmation, for automation acting on a reviewed target. Every
+check below still runs, before and during deletion, so `--yes` only lets through a
+worktree the prompt would also have offered. Noninteractive nuke without `--yes` is
+refused with `CONFIRMATION_REQUIRED`. There is no `--force`.
+
+### Clean up every merged task
+
+`graftr nuke --merged` runs the nuke checks on every managed worktree (or only those in
+`--project`). It lists the ones that pass and nukes them after one confirmation:
+type the number of listed worktrees. It also lists every worktree that failed a
+check with the reason (dirty, unmerged, protected, used elsewhere, run from inside it,
+and so on). Those are kept, never forced. `--yes` skips the confirmation. Each
+candidate is revalidated, with the same compare-and-delete safeguards, as it is
+deleted. A failure on one is reported and the others still run. JSON returns
+`candidates`, `skipped`, `results` and `failed`. When nothing qualifies, nothing changes.
+
+### Edited `.env` files
+
+When the project has an approved `.env` baseline (`envSource`), the confirmation and
+JSON `envEdits` name the checkout's `.env` keys that differ from the baseline or exist
+only locally, since those edits are lost. Values are never shown. The comparison is the
+read-only `graftr env refresh` preview; when it cannot run (no baseline, no `.env`,
+non-private files, changed managed assignments), `envEdits` is `null` and nothing is
+claimed. Other ignored files are not inspected: graftr has no record of which are
+routinely recreatable, so treat them all as deleted.
 
 The branch must be merged into the main checkout's current attached branch, which is
 named in the prompt. Normally its commits are in that branch's history. After a squash

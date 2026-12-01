@@ -127,7 +127,7 @@ are unchanged; this does not adopt unmanaged worktrees or rebind a changed branc
 Omit the target (or use `@`) to select the canonical current managed directory,
 including nested directories, then the caller's owned Herdr workspace. Native plugin
 actions keep their selected workspace rather than their worker's cwd. `nuke` requires
-an explicit target, refuses `@`, and retains all typed-confirmation/clean/merged checks.
+an explicit target (or `--merged`), refuses `@`, and retains all clean/merged checks.
 
 With the standard `bash-completion` framework installed, generate the completion
 script into your user completion directory:

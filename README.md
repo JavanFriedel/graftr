@@ -72,7 +72,8 @@ graftr transfer my-project--fix-login --to laptop
 
 `close` keeps the checkout and branch. `remove` deletes a clean checkout and its
 ignored files but keeps the branch. `nuke` additionally deletes a verified merged
-local branch, with typed terminal confirmation. `freeze` reclaims the checkout's
+local branch, with typed terminal confirmation or `--yes`; `nuke --merged` cleans up
+every merged, clean task at once. `freeze` reclaims the checkout's
 disk space and retains recovery metadata; `thaw` regenerates setup, not ignored files.
 Dirty work is not silently stashed, discarded or committed.
 

@@ -284,23 +284,68 @@ impl Lifecycle<'_, '_> {
                 && (task["workspaceId"].is_null()
                     || herdr::caller_workspace(task["socket"].as_str())?.as_deref()
                         != task["workspaceId"].as_str()),
-            "Run nuke from outside the target folder and Herdr workspace, with an explicit task ID and terminal confirmation",
+            "Run nuke from outside the target folder and Herdr workspace, with an explicit task ID or --merged",
         )
     }
     pub fn preview_nuke(&self, id: &str) -> Result<Value> {
-        let initial = self.task(id)?;
-        let _tree = locks::worktree(self.engine.paths, string(&initial, "path"), true)?;
-        let _state = locks::state(self.engine.paths)?;
-        let task = self.task(id)?;
-        checkout::require_identity(&task, &initial)?;
-        self.check_nuke_caller(&task)?;
-        self.validate_removal(&task, true, None)?;
-        let mut target = checkout::identity(&task);
-        let proof = crate::branches::merged(self.engine.paths, &task)?;
-        for (key, value) in proof.as_object().unwrap() {
-            target[key] = value.clone();
-        }
+        let mut target = {
+            let initial = self.task(id)?;
+            let _tree = locks::worktree(self.engine.paths, string(&initial, "path"), true)?;
+            let _state = locks::state(self.engine.paths)?;
+            let task = self.task(id)?;
+            checkout::require_identity(&task, &initial)?;
+            self.check_nuke_caller(&task)?;
+            self.validate_removal(&task, true, None)?;
+            let mut target = checkout::identity(&task);
+            target["project"] = task["project"].clone();
+            let proof = crate::branches::merged(self.engine.paths, &task)?;
+            for (key, value) in proof.as_object().unwrap() {
+                target[key] = value.clone();
+            }
+            target
+        };
+        target["envEdits"] = self.env_edits(id);
         Ok(target)
+    }
+    /// Names (never values) of `.env` keys that differ from the project's
+    /// baseline or exist only in the checkout, using the read-only env refresh
+    /// preview. `null` means no comparison was possible (no approved baseline,
+    /// no `.env`, or a configuration that refresh would refuse).
+    fn env_edits(&self, id: &str) -> Value {
+        match crate::envrefresh::refresh(self.engine.paths, id, false, &[], self.engine.progress) {
+            Ok(report) => json!(
+                report["entries"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| ["different", "local-only"]
+                        .contains(&e["status"].as_str().unwrap_or("")))
+                    .map(|e| e["key"].clone())
+                    .collect::<Vec<_>>()
+            ),
+            Err(_) => Value::Null,
+        }
+    }
+    /// Previews every managed task (optionally in one project) for nuke.
+    /// Returns the tasks that pass every nuke check and, separately, the ones
+    /// that fail a check with the reason; nothing is changed.
+    pub fn merged_candidates(&self, project: Option<&str>) -> Result<(Vec<Value>, Vec<Value>)> {
+        let mut tasks: Vec<Value> = crate::records::tasks(&self.engine.paths.state)?
+            .iter()
+            .map(|t| t.value().clone())
+            .filter(|t| project.is_none_or(|p| t["project"] == p))
+            .collect();
+        tasks.sort_by(|a, b| string(a, "id").cmp(string(b, "id")));
+        let (mut ready, mut skipped) = (Vec::new(), Vec::new());
+        for task in tasks {
+            match self.preview_nuke(string(&task, "id")) {
+                Ok(target) => ready.push(target),
+                Err(error) => skipped.push(json!({"id": task["id"], "project": task["project"],
+                    "branch": task["branch"], "path": task["path"],
+                    "code": if error.code == "OPERATION_FAILED" {"PREFLIGHT_FAILED"} else {error.code}, "reason": error.message})),
+            }
+        }
+        Ok((ready, skipped))
     }
     fn require_nuke_identity(&self, task: &Value, expected: &Value) -> Result<()> {
         checkout::require_identity(task, expected)?;

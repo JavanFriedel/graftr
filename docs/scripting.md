@@ -210,5 +210,8 @@ Review `error.recovery`, retained records/leases, Git, Herdr, and hook resources
 retrying a partial/uncertain action. Never automatically replay or undo uncertain
 steps. JSON mode adds no `--force` or confirmation bypass: remove still needs a
 terminal or its existing explicit `--yes`/native-action authorization, and nuke
-still needs typed branch confirmation in a terminal. Prompts and optional diagnostic
+needs typed branch confirmation in a terminal or an explicit `--yes`. `--yes` never skips
+a check. `nuke --merged --json` reports `data.candidates`, `data.skipped` (with `code`
+and `reason`), `data.results` and `data.failed`; any failed candidate makes the outcome
+`partial` with `NUKE_INCOMPLETE`. Skipped worktrees alone do not. Prompts and optional diagnostic
 warnings use stderr; stdout stays a single result document.
