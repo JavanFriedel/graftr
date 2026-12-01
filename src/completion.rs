@@ -199,6 +199,13 @@ pub fn complete(paths: &Paths, words: &[String], catalog: &Catalog) -> Result<Ve
             vec![]
         }));
     }
+    if pending_.is_none() && command == Some("project") {
+        return Ok(finish(if positionals.is_empty() {
+            vec!["@".into()]
+        } else {
+            vec![]
+        }));
+    }
     if command == Some("status") && used.contains("--all") && pending_.is_none() {
         return Ok(vec![]);
     }

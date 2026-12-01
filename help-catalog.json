@@ -23,6 +23,10 @@
             "List a project's worktrees and task IDs"
           ],
           [
+            "project",
+            "Preview what a new worktree of this repository's project would get"
+          ],
+          [
             "open",
             "Reopen or prepare an existing managed worktree"
           ],
@@ -618,6 +622,33 @@
         "graftr list my-project --json"
       ],
       "notes": "Includes the main checkout, managed tasks, adopted external worktrees, and unmanaged Git worktrees.\nCompare setup status with lifecycle state; a folder alone is not proof\nthat setup finished. Listing never probes servers or removes files.\nInvalid record files produce an incomplete report with validated rows and exit 1.\nJSON uses outcome partial and data.recordIssues; file contents are never echoed.\nWhen ownership records are invalid, unclaimed checkouts show unknown tracking, not unmanaged.\nPreserve damaged records and their leases; listing never repairs or deletes them.",
+      "options": [
+        [
+          "--json",
+          "Print a versioned result envelope; see graftr help output."
+        ],
+        [
+          "-h, --help",
+          "Show help for this command."
+        ]
+      ],
+      "targetNote": null
+    },
+    "project": {
+      "summary": "Preview what a new worktree of this repository's project would get",
+      "usage": "[@|PATH] [options]",
+      "arguments": [
+        [
+          "@|PATH",
+          "Any folder of a Git repository; defaults to the current directory."
+        ]
+      ],
+      "examples": [
+        "graftr project",
+        "graftr project @ --json",
+        "graftr project ~/code/my-app --json"
+      ],
+      "notes": "Read-only. Reports whether the repository (main checkout or any linked worktree)\nis a configured project and, if so, what creation would set up: the branch and\nworktree path templates, the Herdr mode, whether Herdr-created worktrees are set up\nautomatically (autoSetup), and setup as names and outcomes: installer executable name,\nHerdr tab names, whether an environment file and a URL are configured, reserved\nport names and the number of setup hooks.\nEnvironment values, installer arguments, hook commands and log paths are never shown.\n\nA folder outside Git, or a repository no profile claims, is not an error:\nJSON has outcome completed and data null. Unreadable or invalid configuration fails.\nNothing is created, reserved, installed or contacted, including Herdr.",
       "options": [
         [
           "--json",

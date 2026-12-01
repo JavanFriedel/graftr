@@ -62,6 +62,7 @@ Create `~/.config/graftr/projects.json` (XDG overrides are supported):
 graftr create my-project fix-login
 graftr status
 graftr status --all
+graftr project          # is this repository a project, and what would a new worktree get?
 graftr close my-project--fix-login
 graftr open my-project--fix-login
 graftr freeze my-project--fix-login --note "Return after review"
