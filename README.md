@@ -62,6 +62,7 @@ Create `~/.config/graftr/projects.json` (XDG overrides are supported):
 graftr create my-project fix-login
 graftr status
 graftr status --all
+graftr project          # is this repository a project, and what would a new worktree get?
 graftr close my-project--fix-login
 graftr open my-project--fix-login
 graftr freeze my-project--fix-login --note "Return after review"
@@ -143,7 +144,7 @@ python3 tests/check-native-build.py
 Python 3.10+, Git and GNU `time` are test/benchmark tools, not build/runtime dependencies.
 Tests use private disposable repositories/HOME/XDG state and fake external integration
 boundaries, never your current Herdr server, systemd manager, database or private profiles.
-245 checked-in help snapshots cover every command/topic at seven widths. Review changes
+252 checked-in help snapshots cover every command/topic at seven widths. Review changes
 before regenerating snapshots with `python3 scripts/update-help-snapshots.py`.
 
 The CLI regression suite retains the port's behavior assertions. By default, its

@@ -30,6 +30,7 @@ mod plugin;
 mod postgres;
 mod profiles;
 mod progress;
+mod project_preview;
 mod prune;
 mod records;
 mod scheduler;
@@ -353,6 +354,7 @@ fn validate_flags(command: &str, flags: &BTreeMap<String, String>) -> Result<(),
             "label",
             "logs",
             "list",
+            "project",
             "status",
             "history",
             "reconcile",
@@ -802,6 +804,7 @@ fn execute(
         "status",
         "frozen",
         "list",
+        "project",
         "logs",
         "doctor",
         "health",
@@ -1679,6 +1682,27 @@ fn execute(
         } else {
             Reply::Unsuccessful(output)
         });
+    }
+    if command == "project" {
+        if positionals.len() > 2 {
+            return Err("project accepts one optional folder (@ or a path)"
+                .to_owned()
+                .into());
+        }
+        let data = project_preview::inspect(&paths, positionals.get(1).map(String::as_str))
+            .map_err(|error| Failure::at(error, "operation"))?;
+        return Ok(Reply::Line(if json {
+            serde_json::to_string_pretty(&envelope(
+                Some(command),
+                "completed",
+                data,
+                Value::Null,
+                progress,
+            ))
+            .unwrap()
+        } else {
+            project_preview::format(&data, terminal::columns())
+        }));
     }
     if command == "list" {
         let (data, issues) = inventory::list(&paths, &positionals[1])?;

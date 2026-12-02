@@ -199,6 +199,30 @@ The label is an assigned address, not proof the server or setup is ready. Plain/
 worktrees have no invented port. Existing open labels update on their next setup/open;
 no folders, branches, internal `PROJECT--TASK` IDs, or existing port assignments are migrated.
 
+## Preview what a new worktree gets
+
+Before creating anything, ask from any folder of a repository (its main checkout,
+a nested directory or any linked worktree) whether it is a configured project and
+what a new worktree would get:
+
+```bash
+graftr project            # same as graftr project @
+graftr project ~/code/my-app --json
+```
+
+The report names the project, the Herdr mode, whether Herdr-created worktrees are set up
+automatically (`autoSetup`), the CLI branch and worktree path templates, and setup as
+names and outcomes: the installer's executable name, the Herdr tab names, whether an
+environment file and a URL are configured, reserved port names and the number of
+setup hooks. It never shows environment values, installer arguments, hook commands or
+log paths, and it creates, reserves, installs or contacts nothing (including Herdr).
+A folder outside Git, or a repository no profile claims, is not an error: the JSON
+result is `completed` with `data: null`. See [Scripting](scripting.md#project-preview)
+for the JSON shape.
+
+The templates describe `graftr create`. Herdr's native **Create Worktree** keeps Herdr's
+chosen branch and path; Graftr then sets it up only when the project has `autoSetup: true`.
+
 ## Reusing a checkout on another branch
 
 Switching Git branches inside a managed checkout does not rename its folder or

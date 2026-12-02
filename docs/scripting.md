@@ -170,6 +170,47 @@ increments from 1. Prior results are preserved privately. Hook output stays in
 sender-private logs. See
 [transfer follow-ups](hooks.md#transfer-follow-ups).
 
+### Project preview
+
+`graftr project [@|PATH] --json` is read-only and reports what a new worktree of the
+folder's repository would get. `data` is `null` when the folder is outside Git or no
+profile claims its repository (outcome `completed`, exit 0). Otherwise:
+
+```json
+{
+  "schemaVersion": 1,
+  "project": "my-app",
+  "repo": "/home/you/my-app",
+  "herdr": "auto",
+  "autoSetup": true,
+  "branchTemplate": "task/{{task}}",
+  "worktreePath": "/home/you/worktrees/my-app/{{task}}",
+  "setup": {
+    "installer": "bun",
+    "tabs": ["agent", "editor", "terminal", "server"],
+    "environment": true,
+    "ports": ["local", "https"],
+    "url": true,
+    "hooks": 2
+  }
+}
+```
+
+- `herdr` is the configured mode (`auto`, `off` or `required`); `tabs` is empty when it is `off`.
+- `autoSetup` says whether Herdr-created worktrees are set up automatically; `graftr create`
+  always sets up.
+- `branchTemplate` and `worktreePath` are the unexpanded `branchName`/`worktreePath`
+  templates (defaults `task/{{task}}` and `{{task}}`), the latter joined to `worktreeRoot`.
+  They apply to `graftr create`, not Herdr-native creation.
+- `installer` is the basename of the `installCommand` executable, or `null` when none is configured.
+- `environment` is true when a private environment file is written (an `envSource`, or
+  non-empty generated assignments). `ports` names reserved ranges: `local`, `https`, then
+  named `ports`. `url` says a `url` template is declared, not that anything is published.
+- `hooks` counts `afterEnvironment` and `afterDependencies` hooks.
+
+Invalid or unreadable configuration, an invalid claiming profile, or several profiles
+claiming the repository fail with `ok: false`. A missing directory is `TARGET_NOT_FOUND`.
+
 ### Partial failures and safe recovery
 
 `progress` records ordered lifecycle stages attempted **in this invocation**:
